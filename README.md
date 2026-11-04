@@ -5,7 +5,8 @@
 DeepSeek Harness (DSH) 插件：把 `harmony-agc-publish` Codex skill 的鸿蒙发布流水线
 （签名检查 → 版本校验 → devecocli 打包 → Bugly 符号表 → 上传 AGC → 提审）以安全、可审计的方式暴露给 DSH Agent。
 
-- 目标 DSH 版本：`>=0.2.1-rc.5 <0.3.0`（`engines.dsh`）
+- 目标 DSH 版本：`>=0.2.0-rc.1 <0.3.0-0`（`engines.dsh`）；上界用 `<0.3.0-0` 是因为宿主按
+  `semver.satisfies(..., { includePrerelease: true })` 判定，写 `<0.3.0` 会把 `0.3.0-rc.1` 也放进来
 - 平台：**macOS**（AGC 上传/提审仅限 darwin；构建依赖 `devecocli`）
 - 与 `xrxs-dsh-android-publish` 同一套安全模型与工具形状，便于两个平台并行维护
 
