@@ -1,0 +1,14 @@
+node_modules/
+lib/
+*.tgz
+dist/
+.DS_Store
+*.log
+coverage/
+
+# 第三方工具 jar（Bugly 符号表工具，约 38MB）：不入库，运行时从缓存目录或 BUGLY_JAR_PATH 获取
+resources/tools/*.jar
+resources/tools/*.jar.part
+
+__pycache__/
+*.pyc

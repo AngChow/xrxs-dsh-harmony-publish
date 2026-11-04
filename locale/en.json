@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "HarmonyOS AGC Publish",
+    "description": "Build HarmonyOS release packages with devecocli, upload symbols to Bugly, upload .app to AppGallery Connect, and submit for review. Credentials stay in the DSH store; submission needs explicit approval."
+  }
+}

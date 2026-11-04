@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "鸿蒙应用提审 (AGC)",
+    "description": "用 devecocli 打包鸿蒙 Release 应用、上传 Bugly 符号表、上传 .app 到华为应用市场 AGC 并提交审核。凭据保存在 DSH 凭据库，提审需人工审批。"
+  }
+}

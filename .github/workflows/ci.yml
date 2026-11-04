@@ -1,0 +1,74 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  verify:
+    # macOS is required, not a preference: AGC upload/submit is Darwin-only
+    # (see src/request.ts), so those paths are only exercised here.
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install
+        run: pnpm install --frozen-lockfile
+
+      - name: Typecheck
+        run: pnpm run typecheck
+
+      - name: Test
+        run: pnpm test
+
+      - name: Build
+        run: pnpm run build
+
+      - name: Python scripts compile
+        run: |
+          python3 -m py_compile resources/scripts/*.py resources/python/*.py
+          find . -name '__pycache__' -type d -not -path './node_modules/*' -exec rm -rf {} +
+
+      - name: Verify packed artifact declares no runtime dependencies
+        run: |
+          pnpm pack --pack-destination /tmp/pack
+          T=$(ls /tmp/pack/*.tgz | head -1)
+          node -e '
+            const { execSync } = require("node:child_process");
+            const out = execSync(`tar -xzOf ${process.argv[1]} package/package.json`).toString();
+            const pkg = JSON.parse(out);
+            const deps = pkg.dependencies ?? {};
+            const unwanted = Object.keys(deps).filter((d) => d.startsWith("@deepseek-ai/"));
+            if (unwanted.length > 0) {
+              console.error("FATAL: @deepseek-ai packages must not be runtime dependencies:", unwanted);
+              process.exit(1);
+            }
+            console.log("ok: no @deepseek-ai runtime dependencies");
+          ' "$T"
+
+      - name: Verify artifact excludes Python caches and stays small
+        run: |
+          T=$(ls /tmp/pack/*.tgz | head -1)
+          if tar tzf "$T" | grep -q '__pycache__'; then
+            echo "FATAL: tarball contains __pycache__"
+            exit 1
+          fi
+          BYTES=$(wc -c < "$T" | tr -d ' ')
+          LIMIT=2000000
+          echo "tarball: $T"
+          echo "bytes:   $BYTES (limit $LIMIT)"
+          if [ "$BYTES" -gt "$LIMIT" ]; then
+            echo "FATAL: tarball exceeds limit; host large binaries as release assets instead of packing them"
+            exit 1
+          fi
