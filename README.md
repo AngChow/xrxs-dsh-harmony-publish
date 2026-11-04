@@ -1,5 +1,7 @@
 # xrxs-dsh-harmony-publish
 
+[![ci](https://github.com/AngChow/xrxs-dsh-harmony-publish/actions/workflows/ci.yml/badge.svg)](https://github.com/AngChow/xrxs-dsh-harmony-publish/actions/workflows/ci.yml)
+
 DeepSeek Harness (DSH) 插件：把 `harmony-agc-publish` Codex skill 的鸿蒙发布流水线
 （签名检查 → 版本校验 → devecocli 打包 → Bugly 符号表 → 上传 AGC → 提审）以安全、可审计的方式暴露给 DSH Agent。
 
@@ -57,8 +59,17 @@ DeepSeek Harness (DSH) 插件：把 `harmony-agc-publish` Codex skill 的鸿蒙�
 
 ### 桌面版 DSH（推荐：插件管理器）
 
-把本仓库目录（或 `pnpm pack` 产出的 tgz）交给 DSH 的插件安装入口即可，profile 的
+把本仓库目录（或 [Releases](https://github.com/AngChow/xrxs-dsh-harmony-publish/releases) 里的
+`xrxs-dsh-harmony-publish-<version>.tgz`）交给 DSH 的插件安装入口即可，profile 的
 `package.json` / `cordis.patch.yml` 由安装动作维护，不要手写。
+
+自行构建：
+
+```bash
+pnpm install
+pnpm run build      # 产物在 lib/，不入库
+pnpm pack           # 生成 xrxs-dsh-harmony-publish-<version>.tgz
+```
 
 ### CLI 版
 
