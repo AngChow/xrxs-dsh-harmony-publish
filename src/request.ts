@@ -168,9 +168,15 @@ export function buildChildArgv(request: PublishRequest, scriptsDir?: string): st
 }
 
 /** Markdown rendering for the approval card and plan output. */
-export function renderMarkdownPlan(request: PublishRequest, warnings: readonly string[]): string {
+export function renderMarkdownPlan(
+  request: PublishRequest,
+  warnings: readonly string[],
+  planId: string,
+): string {
   const lines = [
-    `**方案 ID**: ${newPlanId()}`,
+    `# ${modeLabel(request.mode)}：${request.profile.displayName} / ${request.profile.productName}`,
+    '',
+    `**方案 ID**: ${planId}`,
     `**Profile**: ${request.profile.displayName} (${request.profile.id})`,
     `**项目根目录**: ${request.projectRoot}`,
     `**模式**: ${modeLabel(request.mode)}`,

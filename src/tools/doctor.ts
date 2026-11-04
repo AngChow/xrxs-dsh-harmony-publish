@@ -9,6 +9,7 @@ import { existsSync, readdirSync, statSync } from 'node:fs'
 import path from 'node:path'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import { credentialRef } from '@deepseek-ai/dsh-credentials'
+import { renderCardText, type CardState, type CardStepState, type ReleaseCard } from '../card.ts'
 import {
   getProfile,
   PATH_LIKE_ENV_KEYS,
@@ -95,6 +96,10 @@ function describeReleaseMaterial(profile: ResolvedProfile): {
   return { profilePath, certPath }
 }
 
+function check(ok: boolean): CardStepState {
+  return ok ? 'done' : 'failed'
+}
+
 export function registerDoctorTool(runtime: PluginRuntime) {
   return defineTool({
     name: 'harmony_publish_doctor',
@@ -111,8 +116,9 @@ export function registerDoctorTool(runtime: PluginRuntime) {
       schema: { type: 'object', additionalProperties: true },
       render: (_args, value) => [{
         type: 'text',
-        text: JSON.stringify(value, null, 2),
+        text: renderCardText((value as unknown as { card: ReleaseCard }).card),
       }],
+      presentationMeta: (_args, value) => (value as unknown as { card: ReleaseCard }).card,
     },
     presentCall: args => ({
       card: 'generic' as const,
@@ -135,6 +141,7 @@ export function registerDoctorTool(runtime: PluginRuntime) {
       const appJson5 = path.join(projectRoot, 'AppScope', 'app.json5')
       if (!existsSync(buildProfile)) issues.push(`build-profile.json5 not found under ${projectRoot}`)
       if (!existsSync(appJson5)) issues.push(`AppScope/app.json5 not found under ${projectRoot}`)
+      const projectOk = existsSync(buildProfile) && existsSync(appJson5)
 
       // Python.
       const py = await runQuick(ctx, [runtime.config.pythonExecutable, '--version'], spawnOpts)
@@ -176,6 +183,9 @@ export function registerDoctorTool(runtime: PluginRuntime) {
 
       // Bugly jar.
       const jarPath = profile.plainEnv.BUGLY_JAR_PATH
+      const jarState: CardStepState = jarPath === undefined
+        ? 'skipped'
+        : existsSync(jarPath) ? 'done' : 'failed'
       if (jarPath && !existsSync(jarPath)) {
         warnings.push(`BUGLY_JAR_PATH does not exist: ${jarPath}; the tool will download it at release time`)
       }
@@ -243,6 +253,37 @@ export function registerDoctorTool(runtime: PluginRuntime) {
       }
 
       const ok = issues.length === 0
+      const state: CardState = ok ? 'ok' : 'failed'
+      const card: ReleaseCard = {
+        v: 1,
+        title: '鸿蒙发布环境体检',
+        subtitle: `${profile.displayName} · ${profile.productName}`,
+        state,
+        badge: ok ? '通过' : `${String(issues.length)} 项待修复`,
+        facts: [
+          { label: 'Profile', value: `${profile.displayName} (${profile.id})` },
+          { label: 'Bundle', value: profile.bundleName ?? '未配置' },
+          { label: '平台', value: process.platform },
+          { label: 'Python', value: pythonVersion || '未知' },
+          { label: '符号策略', value: profile.symbolPolicy },
+          { label: '项目根目录', value: projectRoot },
+          ...(preflight === null
+            ? []
+            : [{ label: '网络预检', value: `exit ${String(preflight['exitCode'])}` }]),
+        ],
+        steps: [
+          { label: 'Python 运行时', state: check(py.exitCode === 0) },
+          { label: 'Python 依赖', state: check(depsOk) },
+          { label: 'Java', state: check(javaOk) },
+          { label: 'devecocli', state: check(cliOk) },
+          { label: '工程结构', state: check(projectOk) },
+          { label: '发布签名材料', state: check(material.issue === undefined) },
+          { label: 'Bugly jar', state: jarState },
+        ],
+        warnings: [...warnings, ...issues],
+        ...(ok ? {} : { notes: ['修复后重新运行 harmony_publish_doctor。'] }),
+      }
+
       return {
         ok,
         profileId: profile.id,
@@ -251,7 +292,7 @@ export function registerDoctorTool(runtime: PluginRuntime) {
         java: { ok: javaOk },
         devecocli: { ok: cliOk, command: cli },
         project: {
-          ok: existsSync(buildProfile) && existsSync(appJson5),
+          ok: projectOk,
           buildProfile: buildProfile,
           appJson5: appJson5,
         },
@@ -265,6 +306,7 @@ export function registerDoctorTool(runtime: PluginRuntime) {
         preflight,
         issues,
         warnings,
+        card,
       }
     },
   })

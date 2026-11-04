@@ -156,7 +156,9 @@ describe('buildChildArgv', () => {
 describe('renderMarkdownPlan', () => {
   it('states every gate without leaking credential values', async () => {
     const request = await normalizeRequest(runtime(), input())
-    const markdown = renderMarkdownPlan(request, ['w1'])
+    const markdown = renderMarkdownPlan(request, ['w1'], 'hp-test-plan')
+    expect(markdown).toContain('# ')
+    expect(markdown).toContain('方案 ID**: hp-test-plan')
     expect(markdown).toContain('模式')
     expect(markdown).toContain('上传 AGC')
     expect(markdown).toContain('提交审核: 否')

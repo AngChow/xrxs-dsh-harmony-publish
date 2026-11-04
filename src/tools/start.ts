@@ -8,6 +8,7 @@ import path from 'node:path'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import '@deepseek-ai/dsh-user-questions'
 import { appendAudit } from '../audit.ts'
+import { planSteps, renderCardText, type ReleaseCard } from '../card.ts'
 import { missingPlainEnv, resolveEnv, secretEnvKeys } from '../env.ts'
 import { createRedactor } from '../redact.ts'
 import { runThroughRunner, scriptsDir, startRunnerJob } from '../runner.ts'
@@ -27,6 +28,9 @@ const APPROVE_SUBMIT_LABEL = '确认提审'
 const APPROVE_UPLOAD_LABEL = '确认上传 AGC'
 const APPROVE_BUILD_LABEL = '确认构建'
 const REJECT_LABEL = '取消'
+
+/** Question rejections that mean the human declined, not a broken tool. */
+const DECLINED_CODES = new Set(['ASK_CANCELLED', 'ASK_ABORTED', 'ASK_TIMED_OUT'])
 
 export function registerStartTool(runtime: PluginRuntime) {
   return defineTool({
@@ -49,8 +53,9 @@ export function registerStartTool(runtime: PluginRuntime) {
       schema: { type: 'object', additionalProperties: true },
       render: (_args, value) => [{
         type: 'text',
-        text: JSON.stringify(value, null, 2),
+        text: renderCardText((value as unknown as { card: ReleaseCard }).card),
       }],
+      presentationMeta: (_args, value) => (value as unknown as { card: ReleaseCard }).card,
     },
     presentCall: args => ({
       card: 'generic' as const,
@@ -68,6 +73,7 @@ export function registerStartTool(runtime: PluginRuntime) {
       const profile = request.profile
       const auditDir = runtimeDirFor(runtime, profile)
       const planId = newPlanId()
+      const mode = modeLabel(request.mode)
 
       // Active-run lock keyed by canonical projectRoot.
       if (runtime.activeRuns.has(request.projectRoot)) {
@@ -132,30 +138,40 @@ export function registerStartTool(runtime: PluginRuntime) {
         ? APPROVE_SUBMIT_LABEL
         : request.willUpload ? APPROVE_UPLOAD_LABEL : APPROVE_BUILD_LABEL
       if (!exec.agent) toolError('no agent context available to ask the user for approval')
-      const answer = await ctx.userQuestions.ask({
-        agent: exec.agent,
-        signal: exec.signal,
-        questions: [{
-          id: 'harmony-release',
-          header: request.willSubmit ? 'AGC 提审确认' : request.willUpload ? 'AGC 上传确认' : '鸿蒙构建确认',
-          question: request.willSubmit
-            ? '确认把当前 .app 上传到 AGC 并提交审核吗？'
-            : request.willUpload
-              ? '确认把当前 .app 上传到 AGC 软件包草稿吗？（不会提交审核）'
-              : '确认开始鸿蒙 Release 构建并上传 Bugly 符号表吗？',
-          detail: renderMarkdownPlan(request, warnings),
-          options: [{ label: approveLabel }, { label: REJECT_LABEL }],
-          // `plan-review` is the only intent kind understood by both 0.2.1-rc.5 and
-          // 0.2.2-alpha.2 (`approval` was introduced in 0.2.2). The verdict stays
-          // fail-closed either way: only the approve label grants, everything else
-          // (including no selection) is treated as a refusal.
-          intent: request.willSubmit
-            ? { kind: 'plan-review', approve: approveLabel }
-            : undefined,
-        }],
-      })
-      const approved = answer.answers[0]?.selected.includes(approveLabel) === true
-      if (!approved) {
+
+      let declinedReason: string | null = null
+      try {
+        const answer = await ctx.userQuestions.ask({
+          agent: exec.agent,
+          signal: exec.signal,
+          questions: [{
+            id: 'harmony-release',
+            header: request.willSubmit ? 'AGC 提审确认' : request.willUpload ? 'AGC 上传确认' : '鸿蒙构建确认',
+            question: request.willSubmit
+              ? '确认把当前 .app 上传到 AGC 并提交审核吗？'
+              : request.willUpload
+                ? '确认把当前 .app 上传到 AGC 软件包草稿吗？（不会提交审核）'
+                : '确认开始鸿蒙 Release 构建并上传 Bugly 符号表吗？',
+            detail: renderMarkdownPlan(request, warnings, planId),
+            options: [{ label: approveLabel }, { label: REJECT_LABEL }],
+            // `plan-review` is the only intent kind understood by both 0.2.1-rc.5 and
+            // 0.2.2-alpha.2 (`approval` was introduced in 0.2.2). The verdict stays
+            // fail-closed either way: only the approve label grants, everything else
+            // (including no selection) is treated as a refusal.
+            intent: request.willSubmit
+              ? { kind: 'plan-review' as const, approve: approveLabel }
+              : undefined,
+          }],
+        })
+        const approved = answer.answers[0]?.selected.includes(approveLabel) === true
+        if (!approved) declinedReason = 'user_rejected'
+      } catch (error) {
+        const code = (error as { code?: unknown }).code
+        if (typeof code !== 'string' || !DECLINED_CODES.has(code)) throw error
+        declinedReason = 'user_cancelled'
+      }
+
+      if (declinedReason !== null) {
         if (config.auditEnabled) {
           void appendAudit(auditDir, {
             event: 'approval_denied',
@@ -165,7 +181,23 @@ export function registerStartTool(runtime: PluginRuntime) {
             projectRoot: request.projectRoot,
             mode: request.mode,
             approval: 'denied',
+            detail: declinedReason,
           })
+        }
+        const card: ReleaseCard = {
+          v: 1,
+          title: declinedReason === 'user_cancelled' ? '鸿蒙发布已取消' : '鸿蒙发布未执行',
+          subtitle: `${profile.displayName} · ${mode}`,
+          state: 'warn',
+          badge: declinedReason === 'user_cancelled' ? '已取消' : '被拒绝',
+          facts: [
+            { label: 'Profile', value: profile.displayName },
+            { label: 'Product', value: profile.productName },
+            { label: '模式', value: mode },
+            { label: '方案 ID', value: planId },
+            { label: '原因', value: declinedReason === 'user_cancelled' ? '审批卡片被关闭或取消' : '用户选择了取消' },
+          ],
+          notes: ['没有启动任何构建、上传或提审动作。'],
         }
         return {
           ok: true,
@@ -175,10 +207,11 @@ export function registerStartTool(runtime: PluginRuntime) {
           profileId: profile.id,
           mode: request.mode,
           status: null,
-          reason: 'user_rejected',
-          modeLabel: modeLabel(request.mode),
+          reason: declinedReason,
+          modeLabel: mode,
           willSubmit: request.willSubmit,
           warnings,
+          card,
         }
       }
 
@@ -189,7 +222,7 @@ export function registerStartTool(runtime: PluginRuntime) {
       const jobId = startRunnerJob({
         ctx,
         owner: exec.agent?.id,
-        label: `Harmony ${request.mode}: ${profile.id} (${profile.productName})`,
+        label: `Harmony ${mode} · ${profile.productName} (${profile.id})`,
         redactor,
         spawn: {
           childArgv,
@@ -235,6 +268,28 @@ export function registerStartTool(runtime: PluginRuntime) {
         })
       }
 
+      const card: ReleaseCard = {
+        v: 1,
+        title: request.willSubmit
+          ? '鸿蒙 AGC 提审'
+          : request.willUpload ? '鸿蒙上传 AGC' : '鸿蒙 Release 构建',
+        subtitle: `${profile.productName} · ${mode}`,
+        state: 'running',
+        badge: '已启动',
+        facts: [
+          { label: 'Profile', value: `${profile.displayName} (${profile.id})` },
+          { label: 'Product', value: profile.productName },
+          { label: '模式', value: mode },
+          { label: '方案 ID', value: planId },
+          { label: '任务 ID', value: jobId },
+          { label: '版本备注', value: request.remark },
+          { label: '外部 .app', value: request.appPath ?? '无（devecocli 构建）' },
+        ],
+        steps: planSteps(request),
+        warnings,
+        notes: ['实时日志在会话头部的「后台任务」面板；结果用 harmony_publish_status 读取。'],
+      }
+
       return {
         ok: true,
         approved: true,
@@ -242,11 +297,12 @@ export function registerStartTool(runtime: PluginRuntime) {
         planId,
         profileId: profile.id,
         mode: request.mode,
-        modeLabel: modeLabel(request.mode),
+        modeLabel: mode,
         status: 'running',
         reason: null,
         willSubmit: request.willSubmit,
         warnings,
+        card,
       }
     },
   })

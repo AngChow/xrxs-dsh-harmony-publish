@@ -1,6 +1,6 @@
 {
   "name": "xrxs-dsh-harmony-publish",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "description": "DSH plugin: safe HarmonyOS build, symbol upload, AppGallery Connect upload and review submission with credential redaction and human approval",
   "license": "MIT",
@@ -30,10 +30,12 @@
     },
     "./locale/*.json": "./locale/*.json",
     "./icon": "./icon.svg",
-    "./package.json": "./package.json"
+    "./package.json": "./package.json",
+    "./client": "./lib/client.js"
   },
   "files": [
     "lib/index.js",
+    "lib/client.js",
     "lib/**/*.d.ts",
     "cordis.patch.yml",
     "CHANGELOG.md",
@@ -49,10 +51,11 @@
     "dsh": ">=0.2.1-rc.5 <0.3.0"
   },
   "scripts": {
-    "build": "tsdown",
+    "build": "tsdown && node scripts/build-client.mjs",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "prepare": "pnpm run build"
+    "prepare": "pnpm run build",
+    "build:client": "node scripts/build-client.mjs"
   },
   "dsh": {
     "bundle": {
@@ -60,6 +63,13 @@
         "darwin"
       ],
       "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-tool"
+      ]
     }
   },
   "peerDependencies": {
@@ -84,6 +94,7 @@
     "@types/node": "^22.20.1",
     "tsdown": "^0.22.2",
     "typescript": "^5.6.0",
-    "vitest": "^3.0.0"
+    "vitest": "^3.0.0",
+    "esbuild": "^0.25.10"
   }
 }

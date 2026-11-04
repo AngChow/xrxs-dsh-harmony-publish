@@ -7,6 +7,7 @@
 import { existsSync } from 'node:fs'
 import path from 'node:path'
 import { defineTool } from '@deepseek-ai/dsh-tools'
+import { planSteps, renderCardText, type ReleaseCard } from '../card.ts'
 import { normalizeRequest, newPlanId, modeLabel } from '../request.ts'
 import type { PluginRuntime } from '../runtime.ts'
 
@@ -32,8 +33,9 @@ export function registerPlanTool(runtime: PluginRuntime) {
       schema: { type: 'object', additionalProperties: true },
       render: (_args, value) => [{
         type: 'text',
-        text: JSON.stringify(value, null, 2),
+        text: renderCardText((value as unknown as { card: ReleaseCard }).card),
       }],
+      presentationMeta: (_args, value) => (value as unknown as { card: ReleaseCard }).card,
     },
     presentCall: args => ({
       card: 'generic' as const,
@@ -68,10 +70,34 @@ export function registerPlanTool(runtime: PluginRuntime) {
       // Credential preview: configured state only, never values.
       const { describeCredentialPreview } = await import('../env.ts')
       const preview = await describeCredentialPreview(runtime.ctx, profile)
+      const configured = preview.filter(item => item.configured).length
+      const planId = newPlanId()
+
+      const card: ReleaseCard = {
+        v: 1,
+        title: '鸿蒙发布计划',
+        subtitle: `${profile.productName} · ${modeLabel(request.mode)}`,
+        state: warnings.length ? 'warn' : 'info',
+        badge: '仅计划',
+        facts: [
+          { label: '方案 ID', value: planId },
+          { label: 'Profile', value: `${profile.displayName} (${profile.id})` },
+          { label: 'Product', value: profile.productName },
+          { label: 'Bundle', value: profile.bundleName ?? '未配置' },
+          { label: '项目根目录', value: request.projectRoot },
+          { label: '版本备注', value: request.remark },
+          { label: '外部 .app', value: request.appPath ?? '无（devecocli 构建）' },
+          { label: '符号策略', value: profile.symbolPolicy },
+          { label: '凭据', value: `${String(configured)} / ${String(preview.length)} 已配置` },
+        ],
+        steps: planSteps(request),
+        warnings,
+        notes: ['这是计划，不会执行任何操作；确认后调用 harmony_publish_start。'],
+      }
 
       return {
         ok: true,
-        planId: newPlanId(),
+        planId,
         profileId: profile.id,
         projectRoot: request.projectRoot,
         mode: request.mode,
@@ -91,6 +117,7 @@ export function registerPlanTool(runtime: PluginRuntime) {
           preflight: 'harmony_publish_preflight',
           start: 'harmony_publish_start',
         },
+        card,
       }
     },
   })

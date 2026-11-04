@@ -28,6 +28,20 @@ DeepSeek Harness (DSH) 插件：把 `harmony-agc-publish` Codex skill 的鸿蒙�
 | `upload` | 上述 + 版本校验 + 上传 AGC 软件包 | + AGC 草稿态 |
 | `submit` | 上述 + `app-submit` 提审 | + AGC 线上审核流程 |
 
+## 界面（DSH Web 客户端）
+
+插件带一个客户端半身（`dsh.client` + `lib/client.js`），在桌面端/Web 端把 5 个工具渲染成发布卡片：
+
+- 标题 + 状态徽标（运行中 / 通过 / 失败 / 已取消），一行摘要带产品与发布模式；
+- 展开后是事实表、七步流程（预检 → 签名 → 版本号 → 构建 → Bugly 符号表 → 上传 AGC → 提交审核）、
+  警告与输出尾部；`status` 会按子进程返回的 `steps` 还原每一步的完成/失败/跳过状态。
+- 卡片数据走 `output.presentationMeta` 的结构化通道（客户端读 `block.meta`），不解析模型可见文本；
+  旧会话里没有 meta 时回退展示原文本。
+- 客户端包只依赖宿主提供的 `react`，不引用任何 `@deepseek-ai/dsh-client-*` 包。
+- 升级宿主版本后需要重新 `pnpm build`，重新生成 `lib/client.js`。
+
+审批卡片仍由宿主 `userQuestions` 渲染（`plan-review`），插件只负责标题与正文。
+
 ## 安全模型
 
 1. **凭据零暴露**：`AGC_CLIENT_ID` / `AGC_CLIENT_SECRET` / `BUGLY_APP_ID` / `BUGLY_APP_KEY`

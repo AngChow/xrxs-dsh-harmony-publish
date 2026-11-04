@@ -6,10 +6,12 @@
 
 import path from 'node:path'
 import { defineTool } from '@deepseek-ai/dsh-tools'
+import { renderCardText, tail, type ReleaseCard } from '../card.ts'
 import { getProfile } from '../config.ts'
 import { missingPlainEnv, requiredKeysFor, resolveEnv, secretEnvKeys } from '../env.ts'
 import { createRedactor } from '../redact.ts'
 import { runThroughRunner, scriptsDir } from '../runner.ts'
+import { modeLabel } from '../request.ts'
 import { canonicalize } from '../paths.ts'
 import { appendAudit } from '../audit.ts'
 import { runtimeDirFor, toolError, type PluginRuntime } from '../runtime.ts'
@@ -34,8 +36,9 @@ export function registerPreflightTool(runtime: PluginRuntime) {
       schema: { type: 'object', additionalProperties: true },
       render: (_args, value) => [{
         type: 'text',
-        text: JSON.stringify(value, null, 2),
+        text: renderCardText((value as unknown as { card: ReleaseCard }).card),
       }],
+      presentationMeta: (_args, value) => (value as unknown as { card: ReleaseCard }).card,
     },
     presentCall: args => ({
       card: 'generic' as const,
@@ -93,6 +96,27 @@ export function registerPreflightTool(runtime: PluginRuntime) {
       const parsedIssues = Array.isArray((parsed as Record<string, unknown> | null)?.['issues'])
         ? ((parsed as Record<string, unknown>)['issues'] as unknown[]).map(String)
         : []
+
+      const card: ReleaseCard = {
+        v: 1,
+        title: '鸿蒙发布预检',
+        subtitle: `${profile.displayName} · ${modeLabel(mode)}`,
+        state: ok ? 'ok' : 'failed',
+        badge: ok ? '预检通过' : `失败 (exit ${String(result.exitCode)})`,
+        facts: [
+          { label: 'Profile', value: profile.displayName },
+          { label: 'Product', value: profile.productName },
+          { label: 'Bundle', value: profile.bundleName ?? '未配置' },
+          { label: '模式', value: modeLabel(mode) },
+          { label: 'Exit code', value: String(result.exitCode) },
+          { label: '耗时', value: `${(result.durationMs / 1000).toFixed(1)} 秒` },
+          { label: '项目根目录', value: projectRoot },
+        ],
+        warnings: [...resolution.warnings, ...parsedIssues],
+        ...(result.outputTail.trim() ? { outputTail: tail(result.outputTail, 2500) } : {}),
+        ...(ok ? {} : { notes: ['预检未通过时不会请求审批，也不会启动构建或上传。'] }),
+      }
+
       return {
         ok,
         exitCode: result.exitCode,
@@ -100,8 +124,9 @@ export function registerPreflightTool(runtime: PluginRuntime) {
         durationMs: result.durationMs,
         checks: parsed as unknown as Record<string, never> | null,
         outputTail: result.outputTail,
-        issues: ok ? parsedIssues : [`preflight exited with code ${result.exitCode}`, ...parsedIssues],
+        issues: ok ? parsedIssues : [`preflight exited with code ${String(result.exitCode)}`, ...parsedIssues],
         warnings: resolution.warnings,
+        card,
       }
     },
   })
