@@ -194,7 +194,7 @@ xrxs-dsh-harmony-publish/
 │   ├── python/plugin_runner.py    # 子进程脱敏包装器（进度/结果协议）
 │   └── scripts/                   # 鸿蒙发布脚本（可独立 CLI 运行）
 ├── locale/{en,zh}.json        # 插件管理器显示元数据
-├── icon.svg
+├── icon.png            # 透明底图标（六边形 + 上传箭头）
 └── tests/                     # vitest
 ```
 

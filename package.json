@@ -29,7 +29,7 @@
       "default": "./lib/index.js"
     },
     "./locale/*.json": "./locale/*.json",
-    "./icon": "./icon.svg",
+    "./icon": "./icon.png",
     "./package.json": "./package.json",
     "./client": "./lib/client.js"
   },
@@ -42,11 +42,11 @@
     "CHANGELOG.md",
     "README.md",
     "locale/*.json",
-    "icon.svg",
     "resources/scripts/**/*.py",
     "resources/python/**/*.py",
     "resources/tools/**/*",
-    "resources/requirements.txt"
+    "resources/requirements.txt",
+    "icon.png"
   ],
   "engines": {
     "dsh": ">=0.2.0-rc.1 <0.3.0-0"
