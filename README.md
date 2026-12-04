@@ -31,7 +31,11 @@ DeepSeek Harness (DSH) 插件：把 `harmony-agc-publish` Codex skill 的鸿蒙�
 
 ## 界面（DSH Web 客户端）
 
-插件带一个客户端半身（`dsh.client` + `lib/client.js`），在桌面端/Web 端把 5 个工具渲染成发布卡片：
+插件带一个客户端半身（`dsh.client` + `lib/client.js`），提供两处界面。
+
+### 发布卡片
+
+把 5 个工具渲染成发布卡片：
 
 - 标题 + 状态徽标（运行中 / 通过 / 失败 / 已取消），一行摘要带产品与发布模式；
 - 展开后是事实表、七步流程（预检 → 签名 → 版本号 → 构建 → Bugly 符号表 → 上传 AGC → 提交审核）、
@@ -42,6 +46,33 @@ DeepSeek Harness (DSH) 插件：把 `harmony-agc-publish` Codex skill 的鸿蒙�
 - 升级宿主版本后需要重新 `pnpm build`，重新生成 `lib/client.js`。
 
 审批卡片仍由宿主 `userQuestions` 渲染（`plan-review`），插件只负责标题与正文。
+
+### 设置页（「鸿蒙发布」，左侧栏）
+
+与 `xrxs-dsh-testpack` / `xrxs-dsh-android-publish` 同一形态：`sidebar.panellist` 出一个图标，
+点开把主区切成 `main` 面板（`id = xrxs-dsh-harmony-publish`），Esc 或「返回对话」切回会话。页面覆盖：
+
+| 区块 | 内容 |
+| --- | --- |
+| Profile | 切换 / 新建 / 删除 profile，保存配置，一键体检，重新读取 |
+| 工程信息 | 显示名、product 名、bundleName、产物 glob、工程根目录（含存在性徽标）、允许的模式（buildOnly / upload / submit） |
+| 发布策略 | 符号表策略（required / optional / disabled）、托管凭据来源、`allowSubmit`（打开需二次确认） |
+| AGC / Bugly 凭据 | `AGC_CLIENT_ID`、`AGC_CLIENT_SECRET`、`BUGLY_APP_ID`、`BUGLY_APP_KEY` 录入，显示「已配置 / 未配置 / 来源」 |
+| 构建与签名环境 | Python 解释器、输出上限、任务超时、运行目录、审计开关，AGC App ID、devecocli、签名材料目录/Profile/证书、JAVA_HOME、Bugly jar 相关 |
+
+数据通路：客户端只走 `POST /api/xrxs-harmony-publish`（`settings.get` / `settings.save` /
+`credential.save` / `credential.unset` / `doctor`）。
+
+- **非敏感配置**经宿主 `configEditor` 写回 profile 的 `cordis.patch.yml` 行，保存会让插件重载并生效；
+  写入是按 schema 白名单整块序列化，因此该行 `config:` 下的**手写注释会被改成生成结果**，说明请留在本 README。
+- **密钥只进 DSH 凭据库**（`ctx.credentials.set`），页面提交后不再回显；`describe()` 只返回
+  configured / source / writable。值来自进程环境变量（source=`env`）时会标黄并提示，此时 `set` 会被凭据库拒绝。
+- 模式含 upload/submit 或符号策略非 disabled 时保存，插件会按
+  `HARMONY_PUBLISH_<PROFILE>_<ENV_KEY>` 自动补齐缺失的 `credentialRefs`；已有 ref 永不改名。
+- `allowSubmit` 由 false 改 true 时页面必须勾选确认，宿主侧也校验 `confirmSubmit` 才落盘；
+  即便如此，`harmony_publish_start` 的提交审核仍会弹审批卡片。
+- 「一键体检」与 `harmony_publish_doctor` 共用 `src/doctor.ts`（不构建、不上传、不花配额），
+  会显示发布 Profile / 证书路径与逐步状态。
 
 ## 安全模型
 

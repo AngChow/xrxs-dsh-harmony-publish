@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.3.0
+
+与 `xrxs-dsh-testpack` / `xrxs-dsh-android-publish` 对齐：新增 Web 设置页，配置不必再手改 YAML。
+
+- **设置页**（左侧栏「鸿蒙发布」→ `main` 面板，`id = xrxs-dsh-harmony-publish`）：
+  profile 切换/新建/删除、工程信息（projectRoot / productName / bundleName / 产物 glob / 允许的模式）、
+  发布策略（symbolPolicy、托管凭据来源、allowSubmit）、AGC / Bugly 凭据录入、构建与签名环境路径、一键体检。
+  表单实现在 `src/client/settings.ts`，发布卡片保持不变。
+- **Host RPC** `POST /api/xrxs-harmony-publish`（`src/settings.ts`）：`settings.get` / `settings.save` /
+  `credential.save` / `credential.unset` / `doctor`。非敏感配置经 `configEditor` 写回 profile 行；
+  密钥经 `ctx.credentials.set/unset` 只进凭据库，读取侧只回 `configured / source / writable`。
+- **凭据 ref 自动补齐**：按 allowedModes（含 upload/submit）与 symbolPolicy（非 disabled）为缺失的密钥补
+  `HARMONY_PUBLISH_<PROFILE>_<ENV_KEY>`；已有 ref 不改名。doctor 补上「必需凭据未映射任何 ref」的显式报错。
+- **提交审核开关二段确认**：页面把 `allowSubmit` 从 false 改 true 需勾选确认，宿主侧校验
+  `confirmSubmit`；落盘后 `harmony_publish_start` 仍走审批卡片。
+- **`src/doctor.ts`**：体检逻辑从工具里抽出，工具与设置页共用；`harmony_publish_doctor` 卡片文本不变。
+- `runtime` 增加 `rawConfig`；测试 68 个（新增 `tests/settings.spec.ts`，`tests/client.spec.ts` 覆盖面板注册）。
+
 ## 0.2.1
 
 放宽 DSH 版本下界（无需任何新版本特性，纯声明与一处类型补全）：

@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "HarmonyOS AGC Publish",
-    "description": "Build HarmonyOS release packages with devecocli, upload symbols to Bugly, upload .app to AppGallery Connect, and submit for review. Credentials stay in the DSH store; submission needs explicit approval."
+    "description": "Build a HarmonyOS release with devecocli, upload Bugly symbols, upload the .app to AppGallery Connect and submit for review. Project paths, publish modes and signing material are entered on the \"鸿蒙发布\" settings page; AGC / Bugly keys go to the DSH credential store, and review submission needs explicit approval."
   }
 }
