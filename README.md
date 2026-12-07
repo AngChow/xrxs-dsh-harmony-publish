@@ -19,6 +19,7 @@ DeepSeek Harness (DSH) 插件：把 `harmony-agc-publish` Codex skill 的鸿蒙�
 | Step 3 Release 打包 | `build_and_submit.py` 调 `devecocli build --product <p> --build-mode release` |
 | Step 3.5 Bugly 符号表 | `upload_bugly_symbol.py`（Debug SO / nameCache.json / sourceMaps.json） |
 | Step 4 上传 AGC | `upload_app.py`（OBS 预签名地址 + `app-package-info` 登记） |
+| Step 4.5 新版本特性 | `app-language-info`（逐语言写 `newFeatures`；未在 AGC 配置的语言自动跳过） |
 | Step 5 提交审核 | `submit_review.py`（双重安全锁，写线上） |
 
 三个发布模式（`mode`）：
@@ -27,7 +28,7 @@ DeepSeek Harness (DSH) 插件：把 `harmony-agc-publish` Codex skill 的鸿蒙�
 | --- | --- | --- |
 | `buildOnly` | 签名检查 + 构建 + Bugly 符号表 | 仅本地 + Bugly |
 | `upload` | 上述 + 版本校验 + 上传 AGC 软件包 | + AGC 草稿态 |
-| `submit` | 上述 + `app-submit` 提审 | + AGC 线上审核流程 |
+| `submit` | 上述 + 新版本特性 + `app-submit` 提审 | + AGC 线上审核流程 |
 
 ## 界面（DSH Web 客户端）
 
@@ -38,7 +39,7 @@ DeepSeek Harness (DSH) 插件：把 `harmony-agc-publish` Codex skill 的鸿蒙�
 把 5 个工具渲染成发布卡片：
 
 - 标题 + 状态徽标（运行中 / 通过 / 失败 / 已取消），一行摘要带产品与发布模式；
-- 展开后是事实表、七步流程（预检 → 签名 → 版本号 → 构建 → Bugly 符号表 → 上传 AGC → 提交审核）、
+- 展开后是事实表、八步流程（预检 → 签名 → 版本号 → 构建 → Bugly 符号表 → 上传 AGC → 新版本特性 → 提交审核）、
   警告与输出尾部；`status` 会按子进程返回的 `steps` 还原每一步的完成/失败/跳过状态。
 - 卡片数据走 `output.presentationMeta` 的结构化通道（客户端读 `block.meta`），不解析模型可见文本；
   旧会话里没有 meta 时回退展示原文本。

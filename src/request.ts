@@ -15,6 +15,7 @@ import {
 import { canonicalize, isInside, requireAbsolute } from './paths.ts'
 import { requiredKeysFor } from './env.ts'
 import { toolError, type PluginRuntime } from './runtime.ts'
+import { renderNewFeaturesLines, type NewFeaturesPlan } from './newfeatures.ts'
 
 export interface PublishRequest {
   readonly profile: ResolvedProfile
@@ -27,6 +28,8 @@ export interface PublishRequest {
   readonly willSubmit: boolean
   readonly willUploadSymbols: boolean
   readonly needBuglyCredentials: boolean
+  /** Resolved 新版本特性 payload; submit only. */
+  readonly newFeatures: NewFeaturesPlan | null
 }
 
 export interface PublishRequestInput {
@@ -35,6 +38,7 @@ export interface PublishRequestInput {
   remark: string
   appPath?: string
   acknowledgeSlowOperation?: boolean
+  newFeatures?: NewFeaturesPlan | null
 }
 
 const MODE_LABELS: Record<PublishMode, string> = {
@@ -129,6 +133,7 @@ export async function normalizeRequest(
     willSubmit: mode === 'submit',
     willUploadSymbols,
     needBuglyCredentials,
+    newFeatures: mode === 'submit' ? input.newFeatures ?? null : null,
   }
 }
 
@@ -150,7 +155,11 @@ export function optionalEnvKeys(request: PublishRequest): string[] {
  *
  * `scriptsDir` is passed absolute because the child runs with cwd=projectRoot.
  */
-export function buildChildArgv(request: PublishRequest, scriptsDir?: string): string[] {
+export function buildChildArgv(
+  request: PublishRequest,
+  scriptsDir?: string,
+  newFeaturesPath?: string,
+): string[] {
   const argv: string[] = [
     scriptsDir
       ? path.join(scriptsDir, 'build_and_submit.py')
@@ -163,6 +172,7 @@ export function buildChildArgv(request: PublishRequest, scriptsDir?: string): st
   if (request.appPath) argv.push('--app', request.appPath)
   if (!request.willUploadSymbols) argv.push('--skip-bugly')
   if (request.profile.symbolPolicy === 'optional') argv.push('--bugly-optional')
+  if (request.mode === 'submit' && newFeaturesPath) argv.push('--new-features-json', newFeaturesPath)
   argv.push(request.projectRoot)
   return argv
 }
@@ -190,6 +200,15 @@ export function renderMarkdownPlan(
     `- 上传 AGC: ${request.willUpload ? '是（登记为软件包草稿）' : '否'}`,
     `- 提交审核: ${request.willSubmit ? '**是（写 AGC 线上审核流程）**' : '否'}`,
   ]
+  if (request.newFeatures) {
+    lines.push(
+      '',
+      `**新版本特性**（${request.newFeatures.mode === 'default' ? '默认文案' : '自定义文案'}，写入 AGC app-language-info）:`,
+      `- 源文案 (zh-CN): ${request.newFeatures.sourceText}`,
+      ...renderNewFeaturesLines(request.newFeatures),
+      '- 说明: AGC 未配置的语言会被自动跳过（不阻塞提审）。',
+    )
+  }
   if (request.mode === 'buildOnly') {
     lines.push('', '注意: buildOnly 不校验 AGC 在架版本，也不会写 AGC/Bugly。')
   }

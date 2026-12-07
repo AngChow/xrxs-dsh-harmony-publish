@@ -68,6 +68,7 @@ export function apply(ctx: Context, rawConfig: ConfigShape): void {
       'Never ask the user to paste AGC client secrets or Bugly keys into chat; they resolve from the DSH credential store.',
       'Run harmony_publish_doctor or harmony_publish_preflight before harmony_publish_start.',
       'Review submission always shows a full plan and requires explicit human approval through the plugin.',
+      'AGC requires newFeatures on every language before a version can be submitted: submit resolves the default text (内置多语言译文) or custom text, and custom text must be translated first (pass newFeaturesTranslations as JSON).',
       '工程路径、模式开关、签名材料与 AGC / Bugly 凭据可以在左侧栏「鸿蒙发布」设置页录入；凭据值只进 DSH 凭据库。',
     ].join(' '),
   })

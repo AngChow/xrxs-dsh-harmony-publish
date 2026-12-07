@@ -107,6 +107,7 @@ describe('step projection', () => {
       'pending',
       'pending',
       'pending',
+      'pending',
     ])
   })
 
@@ -119,6 +120,7 @@ describe('step projection', () => {
       'skipped',
       'skipped',
       'pending',
+      'skipped',
       'skipped',
     ])
   })

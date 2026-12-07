@@ -4,6 +4,7 @@
  * @module xrxs-dsh-harmony-publish/tools/start
  */
 
+import { mkdirSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import '@deepseek-ai/dsh-user-questions'
@@ -22,6 +23,14 @@ import {
   modeLabel,
 } from '../request.ts'
 import { runtimeDirFor, toolError, type PluginRuntime } from '../runtime.ts'
+import {
+  NewFeaturesError,
+  parseTranslationsJson,
+  renderNewFeaturesLines,
+  resolveNewFeatures,
+  type NewFeaturesPlan,
+} from '../newfeatures.ts'
+import { getProfile } from '../config.ts'
 
 const MODES = ['buildOnly', 'upload', 'submit'] as const
 const APPROVE_SUBMIT_LABEL = '确认提审'
@@ -48,6 +57,16 @@ export function registerStartTool(runtime: PluginRuntime) {
       remark: { type: 'string', required: true, description: 'Release note / submit remark (1-300 chars).' },
       appPath: { type: 'string', description: 'Optional absolute path to an already-signed .app under projectRoot; skips the build.' },
       acknowledgeSlowOperation: { type: 'boolean', description: 'Advisory acknowledgement of a slow operation; never bypasses approval.' },
+      newFeaturesMode: {
+        type: 'string',
+        enum: ['default', 'custom'],
+        description: 'submit only: default = 内置文案「修复已知问题，提升用户体验。」；custom = 使用 newFeaturesText。不传时提审前会询问用户。',
+      },
+      newFeaturesText: { type: 'string', description: 'submit 自定义新版本特性中文原文；需同时传 newFeaturesTranslations。' },
+      newFeaturesTranslations: {
+        type: 'string',
+        description: 'submit 自定义文案的逐语言译文，JSON 对象字符串，必须覆盖 profile 的全部语言。',
+      },
     },
     output: {
       schema: { type: 'object', additionalProperties: true },
@@ -64,11 +83,19 @@ export function registerStartTool(runtime: PluginRuntime) {
     }),
     async execute(args, exec) {
       const { ctx, config } = runtime
+      const profileConfig = getProfile(runtime.config, args.profileId)
+
+      let newFeatures: NewFeaturesPlan | null = null
+      if ((args.mode as string) === 'submit') {
+        newFeatures = await resolveNewFeaturesForRun(ctx, exec, profileConfig.newFeatures, args)
+      }
+
       const request = await normalizeRequest(runtime, {
         profileId: args.profileId,
         mode: args.mode as never,
         remark: args.remark,
         appPath: args.appPath,
+        newFeatures,
       })
       const profile = request.profile
       const auditDir = runtimeDirFor(runtime, profile)
@@ -215,8 +242,18 @@ export function registerStartTool(runtime: PluginRuntime) {
         }
       }
 
+      // Persist the resolved 新版本特性 payload for the child script. It is
+      // non-secret, but keeping it in the runtime dir keeps argv readable and
+      // gives the audit trail the exact text that was submitted.
+      let newFeaturesPath: string | undefined
+      if (request.newFeatures) {
+        mkdirSync(auditDir, { recursive: true })
+        newFeaturesPath = path.join(auditDir, `newfeatures-${planId}.json`)
+        writeFileSync(newFeaturesPath, JSON.stringify(request.newFeatures, null, 2))
+      }
+
       // Build job spawn options; policy flags are derived, never model-supplied.
-      const childArgv = buildChildArgv(request, scriptsDir)
+      const childArgv = buildChildArgv(request, scriptsDir, newFeaturesPath)
       const childEnv: Record<string, string> = { ...resolution.env }
       if (request.willSubmit) childEnv.HARMONY_CONFIRM_SUBMIT = 'YES'
       const jobId = startRunnerJob({
@@ -284,10 +321,21 @@ export function registerStartTool(runtime: PluginRuntime) {
           { label: '任务 ID', value: jobId },
           { label: '版本备注', value: request.remark },
           { label: '外部 .app', value: request.appPath ?? '无（devecocli 构建）' },
+          ...(request.newFeatures
+            ? [{
+                label: '新版本特性',
+                value: `${request.newFeatures.mode === 'default' ? '默认' : '自定义'} · ${request.newFeatures.languages.length} 种语言`,
+              }]
+            : []),
         ],
         steps: planSteps(request),
         warnings,
-        notes: ['实时日志在会话头部的「后台任务」面板；结果用 harmony_publish_status 读取。'],
+        notes: [
+          '实时日志在会话头部的「后台任务」面板；结果用 harmony_publish_status 读取。',
+          ...(request.newFeatures
+            ? ['新版本特性（AGC 未配置的语言自动跳过）:', ...renderNewFeaturesLines(request.newFeatures)]
+            : []),
+        ],
       }
 
       return {
@@ -306,4 +354,82 @@ export function registerStartTool(runtime: PluginRuntime) {
       }
     },
   })
+}
+
+/**
+ * Resolve the 新版本特性 payload, asking the user first when the caller did not
+ * choose. AGC rejects upgrades without `newFeatures`, so submit never proceeds
+ * on an empty value: an empty custom answer falls back to the built-in text,
+ * and custom text without translations is rejected with an actionable error.
+ */
+async function resolveNewFeaturesForRun(
+  ctx: PluginRuntime['ctx'],
+  exec: { agent?: { id: string } | undefined; signal: AbortSignal },
+  config: ReturnType<typeof getProfile>['newFeatures'],
+  args: { newFeaturesMode?: unknown; newFeaturesText?: unknown; newFeaturesTranslations?: unknown },
+): Promise<NewFeaturesPlan> {
+  let mode: 'default' | 'custom' | undefined = args.newFeaturesMode === 'custom' || args.newFeaturesMode === 'default'
+    ? args.newFeaturesMode
+    : undefined
+  let text = typeof args.newFeaturesText === 'string' ? args.newFeaturesText : ''
+  let translations: Record<string, string> | undefined
+  try {
+    translations = parseTranslationsJson(
+      typeof args.newFeaturesTranslations === 'string' ? args.newFeaturesTranslations : undefined,
+    )
+  } catch (error) {
+    if (error instanceof NewFeaturesError) toolError(error.message)
+    throw error
+  }
+
+  if (!mode && !translations) {
+    if (!exec.agent) toolError('no agent context available to ask for 新版本特性')
+    try {
+      const answer = await ctx.userQuestions.ask({
+        agent: exec.agent as never,
+        signal: exec.signal,
+        questions: [{
+          id: 'harmony-new-features',
+          header: '新版本特性',
+          question: '本次提审的「新版本特性」用默认文案，还是自定义？',
+          detail: [
+            '默认文案：修复已知问题，提升用户体验。（已内置多语言译文）',
+            '自定义：选第二项并在补充输入框填中文文案；插件会要求先翻译成各语言，再进入提审审批。',
+            '留空自定义 = 回退默认文案。',
+          ].join('\n'),
+          options: [{ label: '使用默认文案' }, { label: '自定义（在输入框填写中文文案）' }],
+        }],
+      })
+      const item = answer.answers[0]
+      const custom = typeof item?.custom === 'string' ? item.custom.trim() : ''
+      const pickedCustom = item?.selected.includes('自定义（在输入框填写中文文案）') === true
+      mode = pickedCustom || custom ? 'custom' : 'default'
+      text = custom
+    } catch (error) {
+      const code = (error as { code?: unknown }).code
+      if (typeof code !== 'string' || !DECLINED_CODES.has(code)) throw error
+      // Closing the choice card means "use the default", not "cancel the run":
+      // the approval card is the consent gate and it comes next.
+      mode = 'default'
+      text = ''
+    }
+  }
+
+  try {
+    const resolved = resolveNewFeatures(config, {
+      mode,
+      text,
+      translations,
+    })
+    if (resolved.kind === 'needsTranslation') {
+      toolError(
+        `自定义新版本特性必须先翻译成 ${resolved.languages.join(', ')} 再重试；`
+        + `请把中文原文「${resolved.text}」翻译后通过 newFeaturesTranslations(JSON) 传入，不要直接提交中文。`,
+      )
+    }
+    return resolved.plan
+  } catch (error) {
+    if (error instanceof NewFeaturesError) toolError(error.message)
+    throw error
+  }
 }

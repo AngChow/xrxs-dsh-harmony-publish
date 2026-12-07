@@ -9,6 +9,12 @@ import path from 'node:path'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import { planSteps, renderCardText, type ReleaseCard } from '../card.ts'
 import { normalizeRequest, newPlanId, modeLabel } from '../request.ts'
+import {
+  NewFeaturesError,
+  parseTranslationsJson,
+  renderNewFeaturesLines,
+  resolveNewFeatures,
+} from '../newfeatures.ts'
 import type { PluginRuntime } from '../runtime.ts'
 
 const MODES = ['buildOnly', 'upload', 'submit'] as const
@@ -28,6 +34,16 @@ export function registerPlanTool(runtime: PluginRuntime) {
       },
       remark: { type: 'string', required: true, description: 'Release note / submit remark (1-300 chars).' },
       appPath: { type: 'string', description: 'Optional absolute path to an already-signed .app under projectRoot; skips the build.' },
+      newFeaturesMode: {
+        type: 'string',
+        enum: ['default', 'custom'],
+        description: 'submit only: default = 内置文案「修复已知问题，提升用户体验。」；custom = 使用 newFeaturesText。',
+      },
+      newFeaturesText: { type: 'string', description: 'submit 自定义新版本特性中文原文；需同时传 newFeaturesTranslations。' },
+      newFeaturesTranslations: {
+        type: 'string',
+        description: 'submit 自定义文案的逐语言译文，JSON 对象字符串，形如 {"zh-CN":"...","en-US":"..."}，必须覆盖 profile 的全部语言。',
+      },
     },
     output: {
       schema: { type: 'object', additionalProperties: true },
@@ -43,11 +59,33 @@ export function registerPlanTool(runtime: PluginRuntime) {
       kind: 'read' as const,
     }),
     async execute(args) {
+      const mode = args.mode as never
+      let newFeatures = null
+      if (mode === 'submit') {
+        try {
+          const resolved = resolveNewFeatures(runtime.config.profiles[args.profileId]?.newFeatures, {
+            mode: args.newFeaturesMode as 'default' | 'custom' | undefined,
+            text: args.newFeaturesText,
+            translations: parseTranslationsJson(args.newFeaturesTranslations),
+          })
+          if (resolved.kind === 'needsTranslation') {
+            throw new Error(
+              `[harmony-publish] 自定义新版本特性需要先翻译成 [${resolved.languages.join(', ')}] 并作为 newFeaturesTranslations(JSON) 传入；中文原文: ${resolved.text}`,
+            )
+          }
+          newFeatures = resolved.plan
+        } catch (error) {
+          if (error instanceof NewFeaturesError) throw new Error(`[harmony-publish] ${error.message}`)
+          throw error
+        }
+      }
+
       const request = await normalizeRequest(runtime, {
         profileId: args.profileId,
-        mode: args.mode as never,
+        mode,
         remark: args.remark,
         appPath: args.appPath,
+        newFeatures,
       })
 
       const warnings: string[] = []
@@ -89,10 +127,21 @@ export function registerPlanTool(runtime: PluginRuntime) {
           { label: '外部 .app', value: request.appPath ?? '无（devecocli 构建）' },
           { label: '符号策略', value: profile.symbolPolicy },
           { label: '凭据', value: `${String(configured)} / ${String(preview.length)} 已配置` },
+          ...(request.newFeatures
+            ? [{
+                label: '新版本特性',
+                value: `${request.newFeatures.mode === 'default' ? '默认' : '自定义'} · ${request.newFeatures.languages.length} 种语言`,
+              }]
+            : []),
         ],
         steps: planSteps(request),
         warnings,
-        notes: ['这是计划，不会执行任何操作；确认后调用 harmony_publish_start。'],
+        notes: [
+          '这是计划，不会执行任何操作；确认后调用 harmony_publish_start。',
+          ...(request.newFeatures
+            ? ['新版本特性将写入 AGC app-language-info（AGC 未配置的语言自动跳过）:', ...renderNewFeaturesLines(request.newFeatures)]
+            : []),
+        ],
       }
 
       return {

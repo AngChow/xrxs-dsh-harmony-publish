@@ -25,6 +25,7 @@ build_and_submit.py - HarmonyOS 一条龙：签名切换 -> 版本校验 -> Rele
   --skip-bugly                       跳过 Bugly 符号表上传
   --bugly-optional                   符号表上传失败不阻塞（默认按严格处理）
   --skip-version-check               跳过 AGC 在架版本校验
+  --new-features-json <path>         submit 必传：新版本特性逐语言 JSON（由宿主工具生成）
   --i-know-this-submits-to-production  submit 模式必需的安全锁
 
 退出码:
@@ -34,6 +35,7 @@ build_and_submit.py - HarmonyOS 一条龙：签名切换 -> 版本校验 -> Rele
 """
 
 import argparse
+import json
 import os
 import sys
 import time
@@ -42,7 +44,14 @@ from pathlib import Path
 SCRIPT_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPT_DIR))
 
-from _agc_common import AgcError, bootstrap, load_agc_env, submit_app  # noqa: E402
+from _agc_common import (  # noqa: E402
+    AgcError,
+    bootstrap,
+    language_configured,
+    load_agc_env,
+    submit_app,
+    update_new_features,
+)
 from _bugly_common import load_bugly_env  # noqa: E402
 from _harmony_common import (  # noqa: E402
     child_env_with_path,
@@ -67,6 +76,7 @@ STEP_TITLES = {
     "build": "Release 构建",
     "bugly": "Bugly 符号表上传",
     "upload": "上传 AGC",
+    "newFeatures": "新版本特性",
     "submit": "提交审核",
 }
 
@@ -89,6 +99,7 @@ def build_steps(mode, has_app):
     if mode != "buildOnly":
         steps.append("upload")
     if mode == "submit":
+        steps.append("newFeatures")
         steps.append("submit")
     return steps
 
@@ -102,6 +113,7 @@ def main():
     parser.add_argument("--skip-bugly", action="store_true")
     parser.add_argument("--bugly-optional", action="store_true")
     parser.add_argument("--skip-version-check", action="store_true")
+    parser.add_argument("--new-features-json", default=None)
     parser.add_argument("--i-know-this-submits-to-production", dest="confirm", action="store_true")
     parser.add_argument("--help", "-h", action="store_true")
     parser.add_argument("project_root", nargs="?", default=os.getcwd())
@@ -292,7 +304,33 @@ def main():
             result["issues"].append(f"上传 AGC 失败: {exc}")
             return finish(result)
 
-    # ---------- 7. 提审 ----------
+    # ---------- 7. 新版本特性 ----------
+    if "newFeatures" in steps_order:
+        started = begin("newFeatures")
+        if not args.new_features_json:
+            record("newFeatures", False, started, detail="缺少 --new-features-json")
+            result["issues"].append("提审必须提供新版本特性（newFeatures），否则 AGC 会拒绝提交")
+            return finish(result)
+        try:
+            app_id, _client_id, _token, headers = bootstrap()
+            outcome = apply_new_features(app_id, headers, args.new_features_json)
+            result["newFeatures"] = outcome
+            if outcome["failed"]:
+                detail = "写入失败: " + "; ".join(outcome["failed"])
+                record("newFeatures", False, started, detail=detail)
+                result["issues"].append("新版本特性写入失败: " + "; ".join(outcome["failed"]))
+                return finish(result)
+            skipped = outcome["skipped"]
+            detail = f"已写入 {len(outcome['written'])} 种语言"
+            if skipped:
+                detail += f"；AGC 未配置、已跳过: {', '.join(skipped)}"
+            record("newFeatures", True, started, detail=detail)
+        except AgcError as exc:
+            record("newFeatures", False, started, detail=str(exc))
+            result["issues"].append(f"新版本特性写入失败: {exc}")
+            return finish(result)
+
+    # ---------- 8. 提审 ----------
     if "submit" in steps_order:
         started = begin("submit")
         try:
@@ -346,3 +384,41 @@ def finish(result, exit_code=None):
 
 if __name__ == "__main__":
     main()
+
+
+def apply_new_features(app_id, headers, payload_path):
+    """
+    逐语言写入 newFeatures：先探测语言是否已在 AGC 配置，未配置的跳过（不新建语言），
+    配置了的逐个 PUT。任何一个已配置语言写入失败都返回 failed，由调用方阻断提审。
+    """
+    log("正在读取新版本特性配置...", "STEP")
+    try:
+        with open(payload_path, "r", encoding="utf-8") as handle:
+            payload = json.load(handle)
+    except (OSError, ValueError) as exc:
+        raise AgcError(f"读取新版本特性配置失败: {exc}") from exc
+
+    translations = payload.get("translations") or {}
+    languages = payload.get("languages") or list(translations.keys())
+    if not isinstance(translations, dict) or not translations:
+        raise AgcError("新版本特性配置缺少 translations")
+
+    written, skipped, failed = [], [], []
+    for lang in languages:
+        text = str(translations.get(lang, "")).strip()
+        if not text:
+            failed.append(f"{lang}: 译文为空")
+            continue
+        try:
+            if not language_configured(app_id, headers, lang):
+                log(f"AGC 未配置语言 {lang}，跳过新版本特性写入", "WARN")
+                skipped.append(lang)
+                continue
+            log(f"正在写入 {lang} 新版本特性...", "STEP")
+            update_new_features(app_id, headers, lang, text)
+            written.append(lang)
+            log(f"{lang} 新版本特性写入成功", "OK")
+        except AgcError as exc:
+            failed.append(f"{lang}: {exc}")
+
+    return {"written": written, "skipped": skipped, "failed": failed}

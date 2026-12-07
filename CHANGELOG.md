@@ -1,6 +1,33 @@
 # Changelog
 
-## 0.3.0
+## 0.2.2
+
+本版包含「新版本特性」提审支持，以及原 0.3.0（未发布）的设置页等改动已并入本版。
+
+### 新版本特性（提审必填）
+
+提审前补齐 AGC 强制字段「新版本特性」（`newFeatures`），否则 `app-submit` 会报
+`[[AppGalleryConnectAppMetaInfoService]newFeatures is necessary!]`。
+
+- **新流程步骤**：submit 在「上传 AGC」与「提交审核」之间新增 `newFeatures` 步骤，
+  逐语言 `PUT /api/publish/v3/app-language-info`（body `{"lang","newFeatures"}`）。
+- **语言探测**：AGC 没有语言列表接口（GET `app-language-info` 返回 404），改用
+  `GET /api/publish/v3/app-info?lang=` 判定（`ret.code=204144653` = 该语言未配置）；
+  未配置的语言自动跳过并告警，不会因为 AGC 侧语言增减而卡住提审。
+- **默认文案** `修复已知问题，提升用户体验。` 内置 9 种语言译文：
+  zh-CN / zh-TW / en-US / ja-JP / ru-RU / es-419 / id / th / vi。注意 AGC 语言代码与工程
+  资源目录名不同（西语/印尼语/泰语/越南语是 `es-419` / `id` / `th` / `vi`，不是
+  es-MX / id-ID / th-TH / vi-VN）；profile 可用 `newFeatures.languages` /
+  `defaultText` / `translations` 覆盖。
+- **自定义文案**：工具新增 `newFeaturesMode` / `newFeaturesText` / `newFeaturesTranslations`
+  参数。插件不含翻译能力，自定义文案必须由 agent 译好并以 JSON 传入；只给中文原文会直接报错
+  并列出目标语言。`start` 未收到任何选择时会弹卡片询问「默认 / 自定义」，留空自定义回退默认
+  （并在结果里注明），不会静默使用空值。
+- 卡片与计划文本增加「新版本特性」步骤与逐语言文案预览；`build_and_submit.py` 新增
+  `--new-features-json`，写入失败视为提审失败（fail-closed）。
+- 测试 76 个（新增 `tests/newfeatures.spec.ts`，`tests/card.spec.ts` 适配八步流程）。
+
+### 设置页等（原 0.3.0，未发布）
 
 与 `xrxs-dsh-testpack` / `xrxs-dsh-android-publish` 对齐：新增 Web 设置页，配置不必再手改 YAML。
 

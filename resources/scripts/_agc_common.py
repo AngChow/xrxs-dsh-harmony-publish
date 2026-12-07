@@ -33,10 +33,14 @@ TOKEN_URL = f"{API_BASE}/api/oauth2/v1/token"
 APP_INFO_URL = f"{API_BASE}/api/publish/v3/app-info"
 APP_PACKAGE_INFO_URL = f"{API_BASE}/api/publish/v3/app-package-info"
 APP_SUBMIT_URL = f"{API_BASE}/api/publish/v3/app-submit"
+APP_LANGUAGE_INFO_URL = f"{API_BASE}/api/publish/v3/app-language-info"
 UPLOAD_URL_ENDPOINT = f"{API_BASE}/api/publish/v2/upload-url/for-obs"
 
 #: 软件包仍在编译时的业务错误码，需要轮询重试
 PKG_COMPILING_CODES = {204144719}
+
+#: 查询应用信息时「该语言未在 AGC 配置」的业务错误码
+LANGUAGE_NOT_EXIST_CODE = 204144653
 
 CREDENTIAL_KEYS = ("AGC_APP_ID", "AGC_CLIENT_ID", "AGC_CLIENT_SECRET")
 
@@ -329,3 +333,64 @@ if __name__ == "__main__":
     except AgcError as exc:
         log(str(exc), "ERROR")
         sys.exit(1)
+
+
+# ============================================================
+# 新版本特性（app-language-info）
+# ============================================================
+def language_configured(app_id, headers, lang, timeout=30):
+    """
+    判断某个语言是否已在 AGC 配置。v3 没有语言列表查询接口（GET
+    app-language-info 返回 404），只能用 app-info?lang= 探测：
+    ret.code == 0 表示存在，204144653 表示 "The language you queried is not exist"。
+    """
+    try:
+        resp = requests.get(
+            APP_INFO_URL,
+            params={"appId": app_id, "lang": lang},
+            headers=headers,
+            timeout=timeout,
+        )
+    except requests.RequestException as exc:
+        raise AgcError(f"探测语言 {lang} 失败: {exc}") from exc
+    if resp.status_code == 403:
+        handle_403(f"探测语言 {lang}")
+        raise AgcError(f"探测语言 {lang} 被拒绝 (403)")
+    if resp.status_code != 200:
+        raise AgcError(f"探测语言 {lang} 失败: HTTP {resp.status_code} {resp.text[:200]}")
+    ret = (resp.json() or {}).get("ret", {}) or {}
+    code = ret.get("code")
+    if code in (0, None):
+        return True
+    if code == LANGUAGE_NOT_EXIST_CODE:
+        return False
+    raise AgcError(f"探测语言 {lang} 返回业务错误: {json.dumps(ret, ensure_ascii=False)}")
+
+
+def update_new_features(app_id, headers, lang, text, timeout=30):
+    """
+    PUT /api/publish/v3/app-language-info：写入某语言的 newFeatures。
+    升级版本时 AGC 强制要求该字段，缺失会让提审失败 newFeatures is necessary!
+    """
+    try:
+        resp = requests.put(
+            APP_LANGUAGE_INFO_URL,
+            params={"appId": app_id},
+            json={"lang": lang, "newFeatures": text},
+            headers=headers,
+            timeout=timeout,
+        )
+    except requests.RequestException as exc:
+        raise AgcError(f"写入 {lang} 新版本特性失败: {exc}") from exc
+    if resp.status_code == 403:
+        handle_403(f"写入 {lang} 新版本特性")
+        raise AgcError(f"写入 {lang} 新版本特性被拒绝 (403)")
+    if resp.status_code != 200:
+        raise AgcError(f"写入 {lang} 新版本特性失败: HTTP {resp.status_code} {resp.text[:300]}")
+    data = resp.json()
+    ret = data.get("ret", {}) or {}
+    if ret.get("code") not in (0, None):
+        raise AgcError(
+            f"写入 {lang} 新版本特性业务错误: {json.dumps(ret, ensure_ascii=False)}"
+        )
+    return True

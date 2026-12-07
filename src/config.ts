@@ -5,6 +5,7 @@
  */
 
 import z from '@deepseek-ai/schemastery'
+import { DEFAULT_LANGUAGES, DEFAULT_NEW_FEATURES_TEXT } from './newfeatures.ts'
 
 /** Release modes supported by this plugin, ordered by increasing blast radius. */
 export const MODES = ['buildOnly', 'upload', 'submit'] as const
@@ -83,6 +84,12 @@ export interface ProfileConfig {
   credentialRefs?: Record<string, string>
   /** Non-secret environment values. */
   plainEnv?: Record<string, string>
+  /** AGC 新版本特性默认文案与语言列表（提交审核前写入 app-language-info）。 */
+  newFeatures?: {
+    languages?: string[]
+    defaultText?: string
+    translations?: Record<string, string>
+  }
 }
 
 /** Plugin-level configuration. */
@@ -109,6 +116,14 @@ export interface ResolvedProfile {
   readonly appArtifactGlob: string
   readonly credentialRefs: Readonly<Record<string, string>>
   readonly plainEnv: Readonly<Record<string, string>>
+  readonly newFeatures: ResolvedNewFeatures
+}
+
+/** Resolved 新版本特性 settings for one profile. */
+export interface ResolvedNewFeatures {
+  readonly languages: readonly string[]
+  readonly defaultText: string
+  readonly translations: Readonly<Record<string, string>>
 }
 
 /** Fully resolved plugin configuration. */
@@ -135,6 +150,11 @@ export const Config: z<Config> = z.object({
     appArtifactGlob: z.string(),
     credentialRefs: z.dict(z.string()),
     plainEnv: z.dict(z.string()),
+    newFeatures: z.object({
+      languages: z.array(z.string()),
+      defaultText: z.string(),
+      translations: z.dict(z.string()),
+    }),
   })),
   pythonExecutable: z.string().default('python3'),
   runtimeDir: z.string(),
@@ -142,6 +162,33 @@ export const Config: z<Config> = z.object({
   processTimeoutMs: z.number().step(1).min(60000).max(14400000).default(3600000),
   auditEnabled: z.boolean().default(true),
 }) as z<Config>
+
+/** AGC language tags: zh-CN, en-US, es-419, id, ... — anything else is a config error. */
+const LANGUAGE_PATTERN = /^[a-z]{2,3}(-[A-Za-z0-9]{2,8})?$/
+
+function resolveNewFeaturesConfig(
+  id: string,
+  raw: ProfileConfig['newFeatures'],
+): ResolvedNewFeatures {
+  const fail = (message: string): never => {
+    throw new Error(`[xrxs-harmony-publish] profile "${id}": ${message}`)
+  }
+  const languages = (raw?.languages ?? [...DEFAULT_LANGUAGES]).map(lang => lang.trim()).filter(Boolean)
+  if (languages.length === 0) fail('newFeatures.languages must contain at least one language')
+  for (const lang of languages) {
+    if (!LANGUAGE_PATTERN.test(lang)) fail(`newFeatures.languages entry "${lang}" is not a lang-REGION tag`)
+  }
+  const defaultText = (raw?.defaultText ?? DEFAULT_NEW_FEATURES_TEXT).trim()
+  if (!defaultText) fail('newFeatures.defaultText must not be empty')
+  const translations: Record<string, string> = {}
+  for (const [lang, value] of Object.entries(raw?.translations ?? {})) {
+    if (!LANGUAGE_PATTERN.test(lang)) fail(`newFeatures.translations key "${lang}" is not an AGC language tag`)
+    const text = value.trim()
+    if (!text) fail(`newFeatures.translations["${lang}"] must not be empty`)
+    translations[lang] = text
+  }
+  return { languages, defaultText, translations }
+}
 
 function isPublishMode(value: string): value is PublishMode {
   return (MODES as readonly string[]).includes(value)
@@ -215,6 +262,7 @@ function validateProfile(id: string, raw: ProfileConfig): ResolvedProfile {
     appArtifactGlob,
     credentialRefs,
     plainEnv,
+    newFeatures: resolveNewFeaturesConfig(id, raw.newFeatures),
   }
 }
 

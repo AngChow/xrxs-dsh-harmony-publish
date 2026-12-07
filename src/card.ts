@@ -42,11 +42,12 @@ export const STEP_LABELS: Record<string, string> = {
   build: '构建',
   bugly: 'Bugly 符号表',
   upload: '上传 AGC',
+  newFeatures: '新版本特性',
   submit: '提交审核',
 }
 
 /** Canonical step order, used when the child reports no explicit list. */
-export const STEP_ORDER = ['precheck', 'signing', 'version', 'build', 'bugly', 'upload', 'submit'] as const
+export const STEP_ORDER = ['precheck', 'signing', 'version', 'build', 'bugly', 'upload', 'newFeatures', 'submit'] as const
 
 /** Label for one step id. */
 export function stepLabel(name: string): string {
@@ -155,6 +156,7 @@ export function planSteps(request: {
     { label: stepLabel('build'), state: request.willBuild ? 'pending' : 'skipped' },
     { label: stepLabel('bugly'), state: request.willUploadSymbols ? 'pending' : 'skipped' },
     { label: stepLabel('upload'), state: request.willUpload ? 'pending' : 'skipped' },
+    { label: stepLabel('newFeatures'), state: request.willSubmit ? 'pending' : 'skipped' },
     { label: stepLabel('submit'), state: request.willSubmit ? 'pending' : 'skipped' },
   ]
 }
