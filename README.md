@@ -151,6 +151,15 @@ dsh --profile <name> --dump-config      # 检查组合
         symbolPolicy: optional
         requireManagedCredentialSource: true
         appArtifactGlob: "**/build/outputs/**/*-signed.app"
+        # 新版本特性（提审必填）：整段可省略 —— 默认文案 + 11 种内置译文直接可用。
+        # 写 languages 只是把「预览的语言」固定下来；真正写入哪些语言由 AGC
+        # app-info.languages 决定（多出来的用内置译文兜底，缺译文即阻断提审）。
+        newFeatures:
+          defaultText: 修复已知问题，提升用户体验。
+          languages: [zh-CN, zh-TW, zh-HK, en-US, en-GB, ja-JP, ru-RU, es-419, id, th, vi]
+          translations:
+            en-GB: Fixed known issues and improved the overall experience.
+            zh-HK: 修復已知問題，提升使用體驗。
         credentialRefs:
           AGC_CLIENT_ID: HARMONY_PUBLISH_XRXS_AGC_CLIENT_ID
           AGC_CLIENT_SECRET: HARMONY_PUBLISH_XRXS_AGC_CLIENT_SECRET
@@ -164,6 +173,22 @@ dsh --profile <name> --dump-config      # 检查组合
           HARMONY_RELEASE_CERT: /Users/ang/develop/keystore/harmony/发布证书/薪人薪事发布证书.cer
           JAVA_HOME: /Library/Java/JavaVirtualMachines/zulu-8.jdk/Contents/Home
 ```
+
+### 新版本特性（提审必填）
+
+AGC 对升级版本强制要求每个已配置语言的 `newFeatures` 非空，缺失时 `app-submit` 只回一句
+`[[AppGalleryConnectAppMetaInfoService]newFeatures is necessary!]`，看不出到底缺哪种。
+
+- **写入准绳是 AGC**：子进程读 `app-info.languages` 决定写哪些语言，profile 的
+  `newFeatures.languages` 只影响计划/卡片预览。AGC 侧新增语言（例如 2026-12 多出的
+  `en-GB` / `zh-HK`）时不会因为 profile 少列而提审失败。
+- **默认文案内置 11 种译文**：`zh-CN` / `zh-TW` / `zh-HK` / `en-US` / `en-GB` / `ja-JP` /
+  `ru-RU` / `es-419` / `id` / `th` / `vi`（AGC 语言代码与工程资源目录名不同：西语/印尼语/
+  泰语/越南语是 `es-419` / `id` / `th` / `vi`，不是 es-MX / id-ID / th-TH / vi-VN）。
+- **自定义文案必须自带全量译文**：插件不做翻译，`newFeaturesMode=custom` 需要
+  `newFeaturesTranslations` 覆盖 AGC 已配置的全部语言，否则 fail-closed 并列出缺哪些语言，
+  绝不把中文原文写进外语 listing。
+- **写后复验**：写完重新读取 AGC 语言清单，仍有空 `newFeatures` 即视为提审失败。
 
 ### 允许的 `plainEnv` 键
 
