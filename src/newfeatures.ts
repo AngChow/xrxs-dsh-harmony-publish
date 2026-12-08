@@ -24,15 +24,34 @@ export const DEFAULT_NEW_FEATURES_TEXT = '修复已知问题，提升用户体�
  *
  * 注意 AGC 的语言代码和工程资源目录名不一致：西语/印尼语/泰语/越南语在 AGC 上是
  * `es-419` / `id` / `th` / `vi`（不是 es-MX / id-ID / th-TH / vi-VN）。
- * 子进程会逐个向 AGC 探测，未配置的语言降级为警告并跳过，不会阻塞提审。
+ *
+ * 这份清单只是「内置译文覆盖范围」，**不是**提审时写入的目标集合：AGC 上实际配置了哪些
+ * 语言由 `app-info.languages` 决定，子进程按那份清单逐个写入；清单里多出来的语言会用
+ * {@link DEFAULT_TRANSLATIONS} 兜底（仅默认文案模式），没有译文的语言直接 fail-closed，
+ * 不会把中文原文塞进外语。0.2.2 曾因为这里少列 `en-GB` / `zh-HK` 导致 AGC 报
+ * `newFeatures is necessary!` 而提审被拒。
  */
-export const DEFAULT_LANGUAGES = ['zh-CN', 'zh-TW', 'en-US', 'ja-JP', 'ru-RU', 'es-419', 'id', 'th', 'vi'] as const
+export const DEFAULT_LANGUAGES = [
+  'zh-CN',
+  'zh-TW',
+  'zh-HK',
+  'en-US',
+  'en-GB',
+  'ja-JP',
+  'ru-RU',
+  'es-419',
+  'id',
+  'th',
+  'vi',
+] as const
 
 /** Built-in translations of {@link DEFAULT_NEW_FEATURES_TEXT}. */
 export const DEFAULT_TRANSLATIONS: Readonly<Record<string, string>> = {
   'zh-CN': '修复已知问题，提升用户体验。',
   'zh-TW': '修復已知問題，提升使用體驗。',
+  'zh-HK': '修復已知問題，提升使用體驗。',
   'en-US': 'Fixed known issues and improved the overall experience.',
+  'en-GB': 'Fixed known issues and improved the overall experience.',
   'ja-JP': '既知の問題を修正し、操作性を改善しました。',
   'ru-RU': 'Исправлены известные проблемы и улучшено удобство использования.',
   'es-419': 'Se corrigieron problemas conocidos y se mejoró la experiencia de uso.',
@@ -66,6 +85,14 @@ export interface NewFeaturesPlan {
   readonly sourceText: string
   readonly languages: readonly string[]
   readonly translations: Readonly<Record<string, string>>
+  /**
+   * 默认文案模式专供的兜底译文表（内置默认 + profile 覆盖）。
+   *
+   * 子进程以 AGC 实际语言清单为准写入，清单里超出 profile `languages` 的语言
+   * （例如 AGC 新加的 `en-GB`）从这里取文案，避免 profile 少列一种就提审被拒。
+   * 自定义文案模式不提供该字段：没有译文的语言必须 fail-closed。
+   */
+  readonly fallbackTranslations?: Readonly<Record<string, string>>
 }
 
 /** Either a resolved plan or a request for translations. */
@@ -157,7 +184,16 @@ export function resolveNewFeatures(
   }
   return {
     kind: 'ok',
-    plan: { mode: 'default', sourceText, languages, translations },
+    plan: {
+      mode: 'default',
+      sourceText,
+      languages,
+      translations,
+      // base 只含「真正有译文」的语言（内置 + profile 覆盖）：子进程用它补齐
+      // AGC 上配置了、但 profile languages 里没列的语言；缺译文则 fail-closed，
+      // 不会把中文原文写进外语 listing。
+      fallbackTranslations: base,
+    },
     notes,
   }
 }

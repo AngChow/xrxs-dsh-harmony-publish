@@ -338,11 +338,33 @@ if __name__ == "__main__":
 # ============================================================
 # 新版本特性（app-language-info）
 # ============================================================
+def language_entries(app_id, headers, timeout=30):
+    """
+    返回 AGC 上实际配置的语言清单：[(lang, newFeatures), ...]，顺序与 AGC 返回一致。
+
+    这是提审写入新版本特性的**唯一真相源**：profile 里的 `newFeatures.languages` 只决定
+    内置译文的覆盖范围，AGC 侧语言增减（例如后来加了 en-GB / zh-HK）时若仍按 profile 写，
+    `app-submit` 会报 `newFeatures is necessary!`。
+    """
+    data = get_app_info(app_id, headers, timeout=timeout)
+    entries = []
+    for item in data.get("languages") or []:
+        if not isinstance(item, dict):
+            continue
+        lang = str(item.get("lang") or "").strip()
+        if not lang:
+            continue
+        entries.append((lang, str(item.get("newFeatures") or "").strip()))
+    return entries
+
+
 def language_configured(app_id, headers, lang, timeout=30):
     """
     判断某个语言是否已在 AGC 配置。v3 没有语言列表查询接口（GET
     app-language-info 返回 404），只能用 app-info?lang= 探测：
     ret.code == 0 表示存在，204144653 表示 "The language you queried is not exist"。
+
+    仅在 `language_entries()` 拿不到语言清单时作为兜底路径使用。
     """
     try:
         resp = requests.get(

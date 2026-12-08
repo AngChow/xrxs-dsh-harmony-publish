@@ -19,7 +19,7 @@ DeepSeek Harness (DSH) 插件：把 `harmony-agc-publish` Codex skill 的鸿蒙�
 | Step 3 Release 打包 | `build_and_submit.py` 调 `devecocli build --product <p> --build-mode release` |
 | Step 3.5 Bugly 符号表 | `upload_bugly_symbol.py`（Debug SO / nameCache.json / sourceMaps.json） |
 | Step 4 上传 AGC | `upload_app.py`（OBS 预签名地址 + `app-package-info` 登记） |
-| Step 4.5 新版本特性 | `app-language-info`（逐语言写 `newFeatures`；未在 AGC 配置的语言自动跳过） |
+| Step 4.5 新版本特性 | `app-language-info`（以 AGC 实际语言清单为准逐语言写 `newFeatures`；profile 未列但 AGC 已配置的语言用内置译文兜底，缺译文即 fail-closed 阻断提审） |
 | Step 5 提交审核 | `submit_review.py`（双重安全锁，写线上） |
 
 三个发布模式（`mode`）：

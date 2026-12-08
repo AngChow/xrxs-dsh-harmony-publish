@@ -1,5 +1,38 @@
 # Changelog
 
+## 0.2.3
+
+修复 0.2.2 提审链路上的两个真实故障（2026-12-08 提审鸿蒙 3.0.1 时暴露，两次都把提审卡死）。
+
+### 1. 「新版本特性」这一步根本没执行（NameError）
+
+`build_and_submit.py` 里 `apply_new_features()` 的定义被追加到了
+`if __name__ == "__main__": main()` **之后**，运行时直接
+`NameError: name 'apply_new_features' is not defined`：
+
+- 表现：上传 AGC 成功后进程崩溃，或在跳过该步骤时由 AGC 报
+  `[[AppGalleryConnectAppMetaInfoService]newFeatures is necessary!]`，看起来像"AGC 要求填文案"，
+  实际是插件从未写入；
+- 修复：入口调用移到文件末尾，保证所有函数定义先于 `main()` 生效。
+
+### 2. 语言清单拿 profile 当准绳，漏写 AGC 多出来的语言
+
+profile 的 `newFeatures.languages` 只列了 9 种，而 AGC 该应用实际配置 **11 种**
+（多出 `en-GB`、`zh-HK`）。9 种写入成功后 `app-submit` 仍被拒，且报错信息与「完全没写」相同，
+排查成本很高。
+
+- **以 AGC 为准**：子进程改用 `app-info.languages` 作为写入目标集合
+  （`_agc_common.language_entries()`），profile 的 `languages` 只决定内置译文的覆盖范围；
+  `app-info` 拿不到清单时才退回逐个 `?lang=` 探测的旧路径。
+- **兜底译文**：默认文案模式的 payload 新增 `fallbackTranslations`（内置默认 + profile 覆盖），
+  AGC 有、profile 没列的语言自动补齐（`en-GB` / `zh-HK` 现已内置）；自定义文案模式不提供，
+  必须由调用方给全量译文。
+- **fail-closed**：两个来源都缺译文时不再回退中文原文，而是列出缺译文的语言并阻断提审。
+- **写后复验**：写完重新读 AGC 语言清单，仍有空 `newFeatures` 即视为失败。
+- 内置译文补 `en-GB` / `zh-HK`，`DEFAULT_LANGUAGES` 11 种；README 步骤说明同步。
+
+测试 78 个（新增 2 个：内置语言覆盖 en-GB / zh-HK、`fallbackTranslations` 只在默认模式出现）。
+
 ## 0.2.2
 
 本版包含「新版本特性」提审支持，以及原 0.3.0（未发布）的设置页等改动已并入本版。

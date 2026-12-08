@@ -59,6 +59,33 @@ describe('resolveNewFeatures', () => {
     expect(resolved.plan.languages).toEqual(['zh-CN', 'en-US'])
     expect(resolved.plan.sourceText).toBe('修 bug')
   })
+
+  it('ships en-GB and zh-HK built in so AGC language additions never fail submit', () => {
+    // 0.2.2 事故：profile 只列了 9 种，AGC 实配 11 种，少了 en-GB / zh-HK →
+    // app-submit 报 newFeatures is necessary!
+    expect(DEFAULT_LANGUAGES).toContain('en-GB')
+    expect(DEFAULT_LANGUAGES).toContain('zh-HK')
+    const resolved = resolveNewFeatures(undefined, {})
+    if (resolved.kind !== 'ok') throw new Error('expected ok')
+    for (const lang of DEFAULT_LANGUAGES) {
+      expect(resolved.plan.translations[lang]?.trim()).not.toBe('')
+    }
+  })
+
+  it('exposes fallback translations in default mode only', () => {
+    const byDefault = resolveNewFeatures(undefined, {})
+    if (byDefault.kind !== 'ok') throw new Error('expected ok')
+    expect(byDefault.plan.fallbackTranslations?.['en-GB']?.trim()).not.toBe('')
+    expect(byDefault.plan.fallbackTranslations?.['zh-HK']?.trim()).not.toBe('')
+
+    const custom = resolveNewFeatures(undefined, {
+      text: '自定义',
+      translations: Object.fromEntries(DEFAULT_LANGUAGES.map(lang => [lang, `${lang} text`])),
+    })
+    if (custom.kind !== 'ok') throw new Error('expected ok')
+    expect(custom.plan.mode).toBe('custom')
+    expect(custom.plan.fallbackTranslations).toBeUndefined()
+  })
 })
 
 describe('parseTranslationsJson', () => {

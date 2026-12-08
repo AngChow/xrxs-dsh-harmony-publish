@@ -1,6 +1,6 @@
 {
   "name": "xrxs-dsh-harmony-publish",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "private": true,
   "description": "DSH plugin: safe HarmonyOS build, symbol upload, AppGallery Connect upload and review submission with credential redaction and human approval",
   "license": "MIT",

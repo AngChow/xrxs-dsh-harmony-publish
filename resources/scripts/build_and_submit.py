@@ -48,6 +48,7 @@ from _agc_common import (  # noqa: E402
     AgcError,
     bootstrap,
     language_configured,
+    language_entries,
     load_agc_env,
     submit_app,
     update_new_features,
@@ -382,14 +383,18 @@ def finish(result, exit_code=None):
     sys.exit(result["exitCode"])
 
 
-if __name__ == "__main__":
-    main()
-
-
 def apply_new_features(app_id, headers, payload_path):
     """
-    逐语言写入 newFeatures：先探测语言是否已在 AGC 配置，未配置的跳过（不新建语言），
-    配置了的逐个 PUT。任何一个已配置语言写入失败都返回 failed，由调用方阻断提审。
+    逐语言写入 newFeatures，以 **AGC 上实际配置的语言清单** 为目标集合。
+
+    profile 的 `newFeatures.languages` 只是内置译文的覆盖范围：AGC 侧语言增减
+    （例如后来加了 en-GB / zh-HK）时若仍按 profile 写，`app-submit` 会报
+    `newFeatures is necessary!`。因此这里：
+
+    1. 用 `app-info.languages` 取 AGC 真实语言清单（拿不到时退回逐个探测的旧路径）；
+    2. 每个语言取译文：profile translations → 默认文案模式的 fallbackTranslations；
+       两处都没有就直接 fail-closed 并列出缺译文的语言，绝不把中文原文塞进外语；
+    3. 写完后重新读取 AGC 复验，仍有空值即视为失败，由调用方阻断提审。
     """
     log("正在读取新版本特性配置...", "STEP")
     try:
@@ -400,20 +405,27 @@ def apply_new_features(app_id, headers, payload_path):
 
     translations = payload.get("translations") or {}
     languages = payload.get("languages") or list(translations.keys())
+    fallback = payload.get("fallbackTranslations") or {}
     if not isinstance(translations, dict) or not translations:
         raise AgcError("新版本特性配置缺少 translations")
 
-    written, skipped, failed = [], [], []
-    for lang in languages:
-        text = str(translations.get(lang, "")).strip()
+    entries = language_entries(app_id, headers)
+    targets = [lang for lang, _features in entries]
+    if not targets:
+        # 理论上不会发生：AGC 一定返回语言清单。兜底走逐个探测的旧路径。
+        log("AGC 未返回语言清单，退回逐语言探测", "WARN")
+        targets = [lang for lang in languages if language_configured(app_id, headers, lang)]
+    skipped = [lang for lang in languages if lang not in targets]
+    if skipped:
+        log("AGC 未配置这些语言，跳过新版本特性写入: " + ", ".join(skipped), "WARN")
+
+    written, failed, missing = [], [], []
+    for lang in targets:
+        text = str(translations.get(lang) or fallback.get(lang) or "").strip()
         if not text:
-            failed.append(f"{lang}: 译文为空")
+            missing.append(lang)
             continue
         try:
-            if not language_configured(app_id, headers, lang):
-                log(f"AGC 未配置语言 {lang}，跳过新版本特性写入", "WARN")
-                skipped.append(lang)
-                continue
             log(f"正在写入 {lang} 新版本特性...", "STEP")
             update_new_features(app_id, headers, lang, text)
             written.append(lang)
@@ -421,4 +433,21 @@ def apply_new_features(app_id, headers, payload_path):
         except AgcError as exc:
             failed.append(f"{lang}: {exc}")
 
+    if missing:
+        raise AgcError(
+            "AGC 已配置这些语言但缺少新版本特性译文: "
+            + ", ".join(missing)
+            + "（在 profile 的 newFeatures.translations 里补充，"
+              "或用 newFeaturesMode=custom 传入全量译文）"
+        )
+    if not failed:
+        # 写后复验：AGC 是唯一真相源，任何一条为空都会让提审被拒
+        remaining = [lang for lang, features in language_entries(app_id, headers) if not features]
+        if remaining:
+            failed.append("写入后仍为空: " + ", ".join(remaining))
+
     return {"written": written, "skipped": skipped, "failed": failed}
+
+
+if __name__ == "__main__":
+    main()
